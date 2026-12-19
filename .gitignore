@@ -1,0 +1,7 @@
+/build/
+cmake-build-*/
+.DS_Store
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
