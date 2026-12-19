@@ -1,42 +1,54 @@
+
 name: Build Velvet Fuzz (Windows VST3)
 
 on:
-  workflow_dispatch:
   push:
-    tags:
-      - "v*"
-
-permissions:
-  contents: read
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build:
+    runs-on: windows-2022
+
     steps:
-      - name: Checkout project
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Configure CMake (downloads JUCE automatically)
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
-      - name: Build VST3 and Standalone
-        run: cmake --build build --config Release --parallel
+      - name: Setup Ninja
+        uses: seanmiddleditch/gha-setup-ninja@master
 
-      - name: Collect plugin
+      - name: Setup CMake
+        uses: lukka/get-cmake@latest
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Package VST3
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $vst = Get-ChildItem -Path build -Directory -Recurse -Filter "Velvet Fuzz.vst3" | Select-Object -First 1
-          if (-not $vst) { throw "VST3 bundle not found after build" }
-          Copy-Item -Recurse $vst.FullName dist/
-          $exe = Get-ChildItem -Path build -File -Recurse -Filter "Velvet Fuzz.exe" | Select-Object -First 1
-          if ($exe) { Copy-Item $exe.FullName dist/ }
-          Compress-Archive -Path dist/* -DestinationPath VelvetFuzz-Windows.zip -Force
+          $plugin = Get-ChildItem -Path build -Filter "*.vst3" -Recurse -Directory |
+            Select-Object -First 1
 
-      - name: Upload build artifact
+          if (-not $plugin) {
+            throw "VST3 plugin not found."
+          }
+
+          Compress-Archive -Path $plugin.FullName `
+            -DestinationPath "VelvetFuzz-Windows-VST3.zip" -Force
+
+      - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VelvetFuzz-Windows-VST3
-          path: VelvetFuzz-Windows.zip
-          if-no-files-found: error
-          retention-days: 30
+          path: VelvetFuzz-Windows-VST3.zip
