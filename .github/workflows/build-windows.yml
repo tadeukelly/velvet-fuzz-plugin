@@ -1,0 +1,42 @@
+name: Build Velvet Fuzz (Windows VST3)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (downloads JUCE automatically)
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3 and Standalone
+        run: cmake --build build --config Release --parallel
+
+      - name: Collect plugin
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $vst = Get-ChildItem -Path build -Directory -Recurse -Filter "Velvet Fuzz.vst3" | Select-Object -First 1
+          if (-not $vst) { throw "VST3 bundle not found after build" }
+          Copy-Item -Recurse $vst.FullName dist/
+          $exe = Get-ChildItem -Path build -File -Recurse -Filter "Velvet Fuzz.exe" | Select-Object -First 1
+          if ($exe) { Copy-Item $exe.FullName dist/ }
+          Compress-Archive -Path dist/* -DestinationPath VelvetFuzz-Windows.zip -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VelvetFuzz-Windows-VST3
+          path: VelvetFuzz-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
