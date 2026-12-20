@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <memory>
 
 class VelvetFuzzAudioProcessor final : public juce::AudioProcessor
 {
@@ -34,13 +35,20 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
     float getMeterLevel() const noexcept { return meterLevel.load(); }
-
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
     using IIRFilter = juce::dsp::IIR::Filter<float>;
     std::array<IIRFilter, 2> bassFilters, trebleFilters, presenceFilters;
     std::array<IIRFilter, 2> cabinetHighPass, cabinetLowPass;
+
+    // 4x oversampling is used only around the nonlinear stages.
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> inputGainSmoothed;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoothed;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> fuzzSmoothed;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> distortionSmoothed;
+
     std::atomic<float> meterLevel { 0.0f };
     double currentSampleRate = 44100.0;
 

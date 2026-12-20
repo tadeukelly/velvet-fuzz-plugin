@@ -4,8 +4,8 @@ namespace
 {
     constexpr int panelWidth = 1024;
     constexpr int panelHeight = 1536;
-    const std::array<const char*, 6> parameterIDs {
-        "FUZZ", "DISTORTION", "GAIN", "BASS", "TREBLE", "PRESENCE"
+    const std::array<const char*, 7> parameterIDs {
+        "FUZZ", "DISTORTION", "GAIN", "BASS", "TREBLE", "PRESENCE", "OUTPUT"
     };
 }
 
@@ -82,12 +82,18 @@ juce::Rectangle<float> VelvetFuzzAudioProcessorEditor::designRect (float x, floa
 void VelvetFuzzAudioProcessorEditor::resized()
 {
     // These hit areas sit directly over the six knobs in the supplied pedal artwork.
-    const std::array<juce::Point<float>, 6> centres {{
+    const std::array<juce::Point<float>, 7> centres {{
         { 256.0f, 500.0f }, { 512.0f, 500.0f }, { 770.0f, 500.0f },
-        { 256.0f, 775.0f }, { 512.0f, 775.0f }, { 770.0f, 775.0f }
+        { 256.0f, 775.0f }, { 512.0f, 775.0f }, { 770.0f, 775.0f },
+        { 260.0f, 1300.0f }
     }};
     for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i]->setBounds (designRect (centres[i].x - 73.0f, centres[i].y - 73.0f, 146.0f, 146.0f).toNearestInt());
+    {
+        const float diameter = i == 6 ? 116.0f : 146.0f;
+        knobs[i]->setBounds (designRect (centres[i].x - diameter * 0.5f,
+                                         centres[i].y - diameter * 0.5f,
+                                         diameter, diameter).toNearestInt());
+    }
 }
 
 void VelvetFuzzAudioProcessorEditor::paint (juce::Graphics& g)
@@ -200,6 +206,12 @@ void VelvetFuzzAudioProcessorEditor::paint (juce::Graphics& g)
             g.setColour (juce::Colour (0xffbd8a5b));
             g.drawLine (x - 2.0f, y, x + 2.0f, y, 0.8f);
         }
+
+    // New Output Volume label in the free lower-left area of the pedal artwork.
+    g.setColour (juce::Colour (0xffffd39a));
+    g.setFont (juce::Font (juce::FontOptions (22.0f, juce::Font::bold)));
+    g.drawFittedText ("OUTPUT", designRect (174.0f, 1380.0f, 172.0f, 36.0f).toNearestInt(),
+                      juce::Justification::centred, 1);
 
     // Cabinet status LEDs: Dark, Vintage, Bright.
     const int selectedCab = juce::roundToInt (audioProcessor.parameters.getRawParameterValue ("CABINET")->load());
