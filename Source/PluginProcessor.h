@@ -45,7 +45,6 @@ private:
     // 4x oversampling is used only around the nonlinear stages.
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> inputGainSmoothed;
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoothed;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> fuzzSmoothed;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> distortionSmoothed;
 
