@@ -1,14 +1,27 @@
-
-name: Build Velvet Fuzz (Windows VST3)
+name: Velvet Fuzz CI/CD
 
 on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
   push:
     branches:
       - main
+
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Windows VST3
     runs-on: windows-2022
 
     steps:
@@ -34,7 +47,10 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 2
 
+      # Only package and publish the plugin after code has been merged into main.
+      # Pull request builds compile the project but do not generate downloadable artifacts.
       - name: Package VST3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
         run: |
           $plugin = Get-ChildItem -Path build -Filter "*.vst3" -Recurse -Directory |
@@ -48,7 +64,9 @@ jobs:
             -DestinationPath "VelvetFuzz-Windows-VST3.zip" -Force
 
       - name: Upload VST3 Artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: VelvetFuzz-Windows-VST3
           path: VelvetFuzz-Windows-VST3.zip
+          if-no-files-found: error
