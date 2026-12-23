@@ -5,8 +5,7 @@ namespace Param
 {
     static constexpr auto fuzz       = "FUZZ";
     static constexpr auto distortion = "DISTORTION";
-    static constexpr auto inputGain  = "GAIN";       // Keep the old ID for session compatibility.
-    static constexpr auto output     = "OUTPUT";
+    static constexpr auto inputGain  = "GAIN"; // Preserve the original ID for DAW session compatibility.
     static constexpr auto bass       = "BASS";
     static constexpr auto treble     = "TREBLE";
     static constexpr auto presence   = "PRESENCE";
@@ -21,7 +20,6 @@ namespace
         if (amount <= 0.0001f)
             return input;
 
-        // Asymmetric, diode-like clipping with a firmer knee and a little DC-bias character.
         const float drive = 1.0f + amount * 23.0f;
         const float bias = 0.055f + amount * 0.11f;
         float shaped = 0.0f;
@@ -39,7 +37,6 @@ namespace
         if (amount <= 0.0001f)
             return input;
 
-        // Smooth, symmetrical preamp saturation; less gated and less compressed than the fuzz stage.
         const float drive = 1.0f + amount * 8.5f;
         const float driven = std::tanh (input * drive);
         const float normalized = driven / std::tanh (drive);
@@ -66,11 +63,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout VelvetFuzzAudioProcessor::cr
         juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.35f));
     layout.add (std::make_unique<APF> (Param::distortion, "Distortion",
         juce::NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.45f));
-    // GAIN retains its ID so existing DAW sessions and automation remain connected.
-    layout.add (std::make_unique<APF> (Param::inputGain, "Input Gain",
+    // GAIN is the single input/pre-circuit gain control. Keep its legacy ID.
+    layout.add (std::make_unique<APF> (Param::inputGain, "Gain",
         juce::NormalisableRange<float> (-12.0f, 24.0f, 0.1f), 0.0f, "dB"));
-    layout.add (std::make_unique<APF> (Param::output, "Output Volume",
-        juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f, "dB"));
     layout.add (std::make_unique<APF> (Param::bass, "Bass",
         juce::NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 2.0f, "dB"));
     layout.add (std::make_unique<APF> (Param::treble, "Treble",
@@ -92,12 +87,11 @@ void VelvetFuzzAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     oversampling->initProcessing ((size_t) juce::jmax (1, samplesPerBlock));
     oversampling->reset();
 
+    // The nonlinear section runs at 4x, so its smoothers use the oversampled rate.
     inputGainSmoothed.reset (sampleRate * 4.0, 0.025);
     fuzzSmoothed.reset (sampleRate * 4.0, 0.025);
     distortionSmoothed.reset (sampleRate * 4.0, 0.025);
-    outputGainSmoothed.reset (sampleRate, 0.025);
     inputGainSmoothed.setCurrentAndTargetValue (1.0f);
-    outputGainSmoothed.setCurrentAndTargetValue (1.0f);
     fuzzSmoothed.setCurrentAndTargetValue (0.35f);
     distortionSmoothed.setCurrentAndTargetValue (0.45f);
 
@@ -151,18 +145,15 @@ void VelvetFuzzAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const float fuzzTarget = parameters.getRawParameterValue (Param::fuzz)->load();
     const float distortionTarget = parameters.getRawParameterValue (Param::distortion)->load();
     const float inputDb = parameters.getRawParameterValue (Param::inputGain)->load();
-    const float outputDb = parameters.getRawParameterValue (Param::output)->load();
     const float bassDb = parameters.getRawParameterValue (Param::bass)->load();
     const float trebleDb = parameters.getRawParameterValue (Param::treble)->load();
     const float presenceDb = parameters.getRawParameterValue (Param::presence)->load();
     const int cab = juce::roundToInt (parameters.getRawParameterValue (Param::cabinet)->load());
 
     inputGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (inputDb));
-    outputGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (outputDb));
     fuzzSmoothed.setTargetValue (fuzzTarget);
     distortionSmoothed.setTargetValue (distortionTarget);
 
-    // Update tone and cabinet filters once per block.
     const float hpFrequency = cab == 0 ? 48.0f : (cab == 1 ? 62.0f : 72.0f);
     const float lpFrequency = cab == 0 ? 2350.0f : (cab == 1 ? 3900.0f : 6100.0f);
     for (int ch = 0; ch < channels; ++ch)
@@ -179,30 +170,30 @@ void VelvetFuzzAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             juce::dsp::IIR::Coefficients<float>::makeLowPass (currentSampleRate, lpFrequency, 0.707f);
     }
 
-    // Oversample the nonlinear section at 4x, then return to the host sample rate.
+    // 4x oversampling around the nonlinear stages only.
     juce::dsp::AudioBlock<float> hostBlock (buffer);
     auto highRateBlock = oversampling->processSamplesUp (hostBlock);
     const size_t highRateSamples = highRateBlock.getNumSamples();
+    const size_t highRateChannels = highRateBlock.getNumChannels();
 
-    for (size_t ch = 0; ch < highRateBlock.getNumChannels(); ++ch)
+    // Advance each smoother once per frame, then apply the same value to L and R.
+    for (size_t i = 0; i < highRateSamples; ++i)
     {
-        auto* data = highRateBlock.getChannelPointer (ch);
-        for (size_t i = 0; i < highRateSamples; ++i)
-        {
-            const float inputGain = inputGainSmoothed.getNextValue();
-            const float fuzz = fuzzSmoothed.getNextValue();
-            const float distortion = distortionSmoothed.getNextValue();
+        const float inputGain = inputGainSmoothed.getNextValue();
+        const float fuzz = fuzzSmoothed.getNextValue();
+        const float distortion = distortionSmoothed.getNextValue();
 
+        for (size_t ch = 0; ch < highRateChannels; ++ch)
+        {
+            auto* data = highRateBlock.getChannelPointer (ch);
             float x = data[i] * inputGain;
 
-            // Stage 1: asymmetric diode-like fuzz; distinctly harder and more compressed.
             if (fuzz > 0.0001f)
             {
                 const float fuzzed = fuzzTransfer (x, fuzz);
                 x = juce::jmap (fuzz, x, fuzzed);
             }
 
-            // Stage 2: smoother, symmetrical amp/preamp saturation.
             if (distortion > 0.0001f)
                 x = ampDistortionTransfer (x, distortion);
 
@@ -212,25 +203,18 @@ void VelvetFuzzAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     oversampling->processSamplesDown (hostBlock);
 
     float peak = 0.0f;
-    for (int ch = 0; ch < channels; ++ch)
+    // Tone/cabinet filters are independent per channel; no output gain stage is added.
+    for (int i = 0; i < samples; ++i)
     {
-        auto* data = buffer.getWritePointer (ch);
-        auto& bass = bassFilters[(size_t) ch];
-        auto& treble = trebleFilters[(size_t) ch];
-        auto& presence = presenceFilters[(size_t) ch];
-        auto& hp = cabinetHighPass[(size_t) ch];
-        auto& lp = cabinetLowPass[(size_t) ch];
-
-        for (int i = 0; i < samples; ++i)
+        for (int ch = 0; ch < channels; ++ch)
         {
-            float x = data[i];
-            x = bass.processSample (x);
-            x = treble.processSample (x);
-            x = presence.processSample (x);
-            x = hp.processSample (x);
-            x = lp.processSample (x);
-            x *= outputGainSmoothed.getNextValue();
-            data[i] = x;
+            float x = buffer.getSample (ch, i);
+            x = bassFilters[(size_t) ch].processSample (x);
+            x = trebleFilters[(size_t) ch].processSample (x);
+            x = presenceFilters[(size_t) ch].processSample (x);
+            x = cabinetHighPass[(size_t) ch].processSample (x);
+            x = cabinetLowPass[(size_t) ch].processSample (x);
+            buffer.setSample (ch, i, x);
             peak = juce::jmax (peak, std::abs (x));
         }
     }
