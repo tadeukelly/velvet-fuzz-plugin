@@ -1,5 +1,7 @@
 # Velvet Fuzz — JUCE plugin prototype (v0.2)
 
+![Velvet Fuzz plugin interface](Assets/velvet_fuzz_panel.png)
+
 ## Audio controls
 - Input Gain: -12 dB to +24 dB. Keeps the existing `GAIN` parameter ID for session/automation compatibility.
 - Fuzz: asymmetric, hard diode-style clipping for a rougher, more compressed texture.
